@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
+from gta6_prep import core
+from gta6_prep.cli import main
 from gta6_prep.core import (
     PrepError,
     assert_allowed_path,
@@ -32,6 +38,12 @@ class EvidenceCoreTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return path
+
+    def run_cli(self, *args):
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            status = main([str(arg) for arg in args])
+        return status, stderr.getvalue()
 
     def test_inventory_and_verify(self):
         self.add("reconstructed/SARC0009/Save Game Data", b"ASAV-test")
@@ -96,6 +108,121 @@ class EvidenceCoreTests(unittest.TestCase):
         path.write_bytes(b"JSAV-changed")
         with self.assertRaises(PrepError):
             create_evidence_zip(manifest, self.root, Path(self.temp.name) / "bad.zip")
+
+    def test_inventory_and_verify_refuse_outputs_in_the_evidence_directory(self):
+        source = self.add("save.jsav", b"original")
+        manifest = Path(self.temp.name) / "inventory.json"
+        write_json(manifest, build_inventory(self.root, "xbox-test"))
+        for command, arguments in (
+            ("inventory", ("--label", "xbox-test")),
+            ("verify", ("--manifest", manifest)),
+        ):
+            missing = self.root / "new-output.json"
+            for output in (source, missing):
+                with self.subTest(command=command, output=output.name):
+                    status, stderr = self.run_cli(command, "--root", self.root, *arguments, "--output", output)
+                    self.assertEqual(status, 2)
+                    self.assertIn("outside the evidence directory", json.loads(stderr)["error"])
+                    self.assertEqual(source.read_bytes(), b"original")
+                    self.assertFalse(missing.exists())
+
+    def test_cli_outputs_cannot_replace_their_input_json(self):
+        self.add("save.jsav", b"original")
+        metadata = Path(self.temp.name) / "metadata.json"
+        manifest = Path(self.temp.name) / "inventory.json"
+        write_json(metadata, {"notes": "keep this"})
+        write_json(manifest, build_inventory(self.root, "xbox-test"))
+        for source, args in (
+            (metadata, ("inventory", "--root", self.root, "--label", "xbox-test", "--metadata", metadata)),
+            (manifest, ("verify", "--root", self.root, "--manifest", manifest)),
+            (manifest, ("compare", "--xbox", manifest, "--pc", manifest)),
+        ):
+            with self.subTest(command=args[0]):
+                original = source.read_bytes()
+                status, stderr = self.run_cli(*args, "--output", source)
+                self.assertEqual(status, 2)
+                self.assertIn("overwrite an input file", json.loads(stderr)["error"])
+                self.assertEqual(source.read_bytes(), original)
+
+    def test_pack_refuses_outputs_in_the_evidence_directory(self):
+        self.add("save.jsav", b"original")
+        manifest = build_inventory(self.root, "xbox-test")
+        output = self.root / "evidence.zip"
+        with self.assertRaisesRegex(PrepError, "outside the evidence directory"):
+            create_evidence_zip(manifest, self.root, output)
+        self.assertFalse(output.exists())
+
+    def test_pack_checks_bytes_archived_after_source_verification(self):
+        source = self.add("save.jsav", b"before")
+        manifest = build_inventory(self.root, "xbox-test")
+        output = Path(self.temp.name) / "evidence.zip"
+
+        def verify_then_change(*args, **kwargs):
+            verification = verify_inventory(*args, **kwargs)
+            source.write_bytes(b"update")
+            return verification
+
+        with patch.object(core, "verify_inventory", side_effect=verify_then_change):
+            with self.assertRaisesRegex(PrepError, "Packed file does not match manifest"):
+                create_evidence_zip(manifest, self.root, output)
+        self.assertFalse(output.exists())
+
+    def test_pack_rejects_root_manifest_name_collision(self):
+        output = Path(self.temp.name) / "evidence.zip"
+        for name in ("manifest.json", "MANIFEST.JSON"):
+            with self.subTest(name=name):
+                source = self.add(name, b"{}")
+                manifest = build_inventory(self.root, "xbox-test")
+                with self.assertRaisesRegex(PrepError, "reserved ZIP entry"):
+                    create_evidence_zip(manifest, self.root, output)
+                self.assertFalse(output.exists())
+                source.unlink()
+
+    def test_pack_accepts_nested_manifest_file(self):
+        self.add("raw_atoms/manifest.json", b"{}")
+        manifest = build_inventory(self.root, "xbox-test")
+        output = Path(self.temp.name) / "evidence.zip"
+        create_evidence_zip(manifest, self.root, output)
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.namelist(), ["manifest.json", "raw_atoms/manifest.json"])
+            self.assertEqual(archive.read("raw_atoms/manifest.json"), b"{}")
+
+    def test_pack_supports_timestamps_older_than_zip_epoch(self):
+        source = self.add("save.jsav", b"old export")
+        os.utime(source, (0, 0))
+        manifest = build_inventory(self.root, "xbox-test")
+        output = Path(self.temp.name) / "evidence.zip"
+        create_evidence_zip(manifest, self.root, output)
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.getinfo("save.jsav").date_time[:3], (1980, 1, 1))
+            self.assertEqual(archive.read("save.jsav"), b"old export")
+
+    def test_pack_can_retry_after_a_failed_write(self):
+        self.add("save.jsav", b"original")
+        manifest = build_inventory(self.root, "xbox-test")
+        output = Path(self.temp.name) / "evidence.zip"
+        with patch.object(zipfile.ZipFile, "write", side_effect=OSError("interrupted write")):
+            with self.assertRaisesRegex(OSError, "interrupted write"):
+                create_evidence_zip(manifest, self.root, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(output.parent.glob(".gta6-prep-*")), [])
+        result = create_evidence_zip(manifest, self.root, output)
+        self.assertEqual(result["sha256"], core.sha256_file(output))
+
+    def test_pack_does_not_replace_a_concurrently_created_output(self):
+        self.add("save.jsav", b"original")
+        manifest = build_inventory(self.root, "xbox-test")
+        output = Path(self.temp.name) / "evidence.zip"
+        verify_packed_files = core._verify_packed_files
+
+        def verify_then_create_output(*args):
+            verify_packed_files(*args)
+            output.write_bytes(b"keep this")
+
+        with patch.object(core, "_verify_packed_files", side_effect=verify_then_create_output):
+            with self.assertRaises(FileExistsError):
+                create_evidence_zip(manifest, self.root, output)
+        self.assertEqual(output.read_bytes(), b"keep this")
 
     def test_manifest_round_trip_and_duplicate_rejection(self):
         self.add("save.jsav", b"JSAV-test")

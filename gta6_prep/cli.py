@@ -14,6 +14,7 @@ from .core import (
     compare_inventories,
     create_evidence_zip,
     read_manifest,
+    validate_output_path,
     verify_inventory,
     write_json,
 )
@@ -29,19 +30,19 @@ def _parser() -> argparse.ArgumentParser:
     inventory = sub.add_parser("inventory", help="Create a SHA-256 evidence manifest")
     inventory.add_argument("--root", type=Path, required=True, help="Evidence directory")
     inventory.add_argument("--label", required=True, help="For example xbox-1.0.2.1 or official-pc-build")
-    inventory.add_argument("--output", type=Path, required=True, help="Output JSON manifest")
+    inventory.add_argument("--output", type=Path, required=True, help="Output JSON manifest outside --root")
     inventory.add_argument("--max-file-mib", type=int, default=256)
     inventory.add_argument("--metadata", type=Path, help="Optional JSON object with provenance metadata")
 
     verify = sub.add_parser("verify", help="Verify a directory against a manifest")
     verify.add_argument("--manifest", type=Path, required=True)
     verify.add_argument("--root", type=Path, required=True)
-    verify.add_argument("--output", type=Path, help="Optional JSON report")
+    verify.add_argument("--output", type=Path, help="Optional JSON report outside --root")
 
     pack = sub.add_parser("pack", help="Create a verified ZIP evidence pack")
     pack.add_argument("--manifest", type=Path, required=True)
     pack.add_argument("--root", type=Path, required=True)
-    pack.add_argument("--output", type=Path, required=True)
+    pack.add_argument("--output", type=Path, required=True, help="Output ZIP archive outside --root")
 
     compare = sub.add_parser("compare", help="Compare Xbox and official-PC manifests")
     compare.add_argument("--xbox", type=Path, required=True)
@@ -59,14 +60,12 @@ def main(argv: list[str] | None = None) -> int:
                 metadata = json.loads(args.metadata.read_text(encoding="utf-8"))
                 if not isinstance(metadata, dict):
                     raise PrepError("Metadata file must contain a JSON object")
-            output = args.output.resolve()
-            root = args.root.resolve()
-            excluded = (output,) if output == root or root in output.parents else ()
+            inputs = (args.metadata,) if args.metadata else ()
+            output = validate_output_path(args.output, evidence_root=args.root, inputs=inputs)
             manifest = build_inventory(
-                root,
+                args.root,
                 args.label,
                 policy=Policy(max_file_bytes=args.max_file_mib * 1024 * 1024),
-                excluded=excluded,
                 metadata=metadata,
             )
             write_json(output, manifest)
@@ -77,16 +76,20 @@ def main(argv: list[str] | None = None) -> int:
                 "totalBytes": manifest["totalBytes"],
             }
         elif args.command == "verify":
+            output = None
+            if args.output:
+                output = validate_output_path(args.output, evidence_root=args.root, inputs=(args.manifest,))
             manifest = read_manifest(args.manifest)
             result = verify_inventory(manifest, args.root)
-            if args.output:
-                write_json(args.output, result)
+            if output is not None:
+                write_json(output, result)
         elif args.command == "pack":
             manifest = read_manifest(args.manifest)
             result = create_evidence_zip(manifest, args.root, args.output)
         elif args.command == "compare":
+            output = validate_output_path(args.output, inputs=(args.xbox, args.pc))
             result = compare_inventories(read_manifest(args.xbox), read_manifest(args.pc))
-            write_json(args.output, result)
+            write_json(output, result)
         else:
             raise PrepError(f"Unknown command: {args.command}")
     except (PrepError, OSError, json.JSONDecodeError) as exc:
