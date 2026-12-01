@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gta6-official-pc-migration-prep"
+version = "0.1.0"
+description = "Platform-neutral evidence and comparison toolkit for future official GTA VI PC saves"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "froz3n"}]
+dependencies = []
+
+[project.scripts]
+gta6-prep = "gta6_prep.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["gta6_prep*"]

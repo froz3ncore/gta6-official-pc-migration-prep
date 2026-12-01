@@ -1,0 +1,47 @@
+# Private evidence and generated packs
+/evidence/
+/data/
+/saves_output/
+/pc_migration_*/
+/official_pc_prep_*/
+/manifests/*.json
+!examples/*.json
+/reports/*.json
+*.zip
+*.jsav
+*.asav
+*.bin
+
+# Secrets and local configuration
+.env
+.env.*
+*.token
+*.secret
+session.json
+tokens.json
+credentials.json
+*.pem
+*.pfx
+*.key
+
+# Game assets and compatibility layers
+*.exe
+*.dll
+*.rpf
+victory-slots/
+whiplash/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
