@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import BinaryIO, Iterable, Iterator
 
 SCHEMA_VERSION = 1
 DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024
@@ -48,12 +49,16 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def sha256_file(path: Path) -> str:
+def _sha256_stream(handle: BinaryIO) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as handle:
+        return _sha256_stream(handle)
 
 
 def _relative_posix(path: Path, root: Path) -> str:
@@ -88,7 +93,7 @@ def assert_allowed_path(relative: str, policy: Policy = Policy()) -> None:
             raise PrepError(f"Secret-like path is not allowed: {relative}")
 
 
-def _iter_files(root: Path, policy: Policy, excluded: Iterable[Path]) -> Iter[Path]:
+def _iter_files(root: Path, policy: Policy, excluded: Iterable[Path]) -> Iterator[Path]:
     for directory, dirnames, filenames in os.walk(root, followlinks=False):
         current = Path(directory)
         kept_dirs = []
@@ -182,9 +187,26 @@ def build_inventory(
     }
 
 
+def validate_output_path(
+    path: Path, *, evidence_root: Path | None = None, inputs: Iterable[Path] = ()
+) -> Path:
+    output = path.parent.resolve() / path.name
+    target = output.resolve()
+    if evidence_root is not None:
+        root = evidence_root.resolve()
+        if output.is_relative_to(root) or target.is_relative_to(root):
+            raise PrepError(f"Output must be outside the evidence directory: {path}")
+    if any(target == source.resolve() for source in inputs):
+        raise PrepError(f"Output would overwrite an input file: {path}")
+    return output
+
+
 def write_json(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix=".gta6-prep-", dir=path.parent) as directory:
+        staged = Path(directory) / "output.json"
+        staged.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        staged.replace(path)
 
 
 def read_manifest(path: Path) -> dict:
@@ -253,30 +275,56 @@ def verify_inventory(manifest: dict, root: Path, *, policy: Policy = Policy()) -
     }
 
 
+def _verify_packed_files(staged: Path, manifest: dict, manifest_bytes: bytes) -> None:
+    try:
+        with zipfile.ZipFile(staged) as archive:
+            if archive.read("manifest.json") != manifest_bytes:
+                raise PrepError("Packed manifest does not match the evidence manifest")
+            for item in manifest["files"]:
+                info = archive.getinfo(item["path"])
+                with archive.open(info) as handle:
+                    if info.file_size != item["bytes"] or _sha256_stream(handle) != item["sha256"]:
+                        raise PrepError(f"Packed file does not match manifest: {info.filename}")
+    except (KeyError, zipfile.BadZipFile) as exc:
+        raise PrepError(f"ZIP integrity check failed: {exc}") from exc
+
+
 def create_evidence_zip(manifest: dict, root: Path, output: Path, *, policy: Policy = Policy()) -> dict:
     root = root.resolve()
-    output = output.resolve()
+    output = validate_output_path(output, evidence_root=root)
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(f"Refusing to overwrite existing ZIP: {output}")
+    if any(item["path"].casefold() == "manifest.json" for item in manifest["files"]):
+        raise PrepError("Evidence root contains manifest.json, a reserved ZIP entry")
+
     verification = verify_inventory(manifest, root, policy=policy)
     if not verification["ok"]:
         raise PrepError(f"Refusing to pack unverified evidence: {verification['failures']}")
-    if output.exists():
-        raise FileExistsError(f"Refusing to overwrite existing ZIP: {output}")
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
-        for item in manifest["files"]:
-            relative = validate_relative_path(item["path"])
-            archive.write(root / relative, relative)
-    with zipfile.ZipFile(output) as archive:
-        bad = archive.testzip()
-        if bad:
-            raise PrepError(f"ZIP integrity check failed: {bad}")
-    return {
-        "output": str(output),
-        "files": len(manifest["files"]),
-        "bytes": output.stat().st_size,
-        "sha256": sha256_file(output),
-    }
+    with tempfile.TemporaryDirectory(prefix=".gta6-prep-", dir=output.parent) as directory:
+        staged = Path(directory) / "evidence.zip"
+        with zipfile.ZipFile(
+            staged, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False
+        ) as archive:
+            archive.writestr("manifest.json", manifest_bytes)
+            for item in manifest["files"]:
+                relative = validate_relative_path(item["path"])
+                archive.write(root / relative, relative)
+        _verify_packed_files(staged, manifest, manifest_bytes)
+        result = {
+            "output": str(output),
+            "files": len(manifest["files"]),
+            "bytes": staged.stat().st_size,
+            "sha256": sha256_file(staged),
+        }
+
+        # Windows rename and POSIX hard links both refuse to replace an existing file.
+        if os.name == "nt":
+            staged.rename(output)
+        else:
+            os.link(staged, output)
+    return result
 
 
 def compare_inventories(xbox: dict, pc: dict) -> dict:
