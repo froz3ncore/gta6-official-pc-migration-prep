@@ -29,9 +29,10 @@
 - 探索 / 无子类总进度：62.234871。
 - BuckMe：1,105,147。
 - 储蓄：2,000,000。
-- 现金：0。
+- 手动档现金：0。
+- 最新自动档现金：12（2026-12-01 22:29:14 UTC+8 备份）。
 - JSAV：v3，82 个区块。
-- 手动档与自动档：17 个区块不同，65 个相同；ScriptLaw 区块一致。
+- 22:19 版本手动档与自动档：17 个区块不同，65 个相同；ScriptLaw 区块一致。
 
 以上为私人存档摘要，仓库不包含对应存档正文。
 
@@ -97,4 +98,12 @@ G:\xboxdev\xbox-cloud-save-downloader\official_pc_prep_20261201_2300.zip
 
 ## 最近备份
 
-待本次重新拉取后补充。
+- 备份时间：2026-12-02 01:10 UTC+8。
+- 目录：`G:\xboxdev\xbox-cloud-save-downloader\saves_output\backup_20261202_0110\`。
+- 标题目录：`Grand Theft Auto VI__2035456122\`。
+- 规模：14 个 blob、28 个原始 atom、28 个 reconstructed 文件、14 个 WGS container。
+- 原始 atom 大小/HASH：28/28 通过。
+- reconstructed 与原始 atom 逐字节一致：28/28 通过。
+- SHA-256 清单：备份根目录 `SHA256SUMS.txt`，共 117 条。
+- 云端更新：Player 22:29:14、SARC0015 22:29:14、Settings 22:27:53；SARC0009 头时钟仍为 22:16:33，且本地内容与上一份一致。
+- 最新自动档解密校验：JSAV v3、82 区块、剧情 100、探索 62.234871、BuckMe 1,105,147、储蓄 2,000,000、现金 12。
