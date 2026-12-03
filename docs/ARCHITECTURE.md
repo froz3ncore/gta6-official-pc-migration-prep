@@ -1,57 +1,19 @@
-# 架构与边界
+# Architecture
 
-## 目标
+## Evidence workflow
 
-把“Xbox 云存档拉取 → 解密 → 解析 → 校验 → 官方 PC 样本比对”的准备工作变成可复现流程，而不是在官方 PC 格式未知时猜测转换方式。
+1. An external tool exports a player's own Xbox cloud save files.
+2. Preserve the exported metadata and the corresponding save data and header as a snapshot.
+3. Use a separate save inspector to document container and payload observations against that snapshot.
+4. Use `gta6_prep inventory` and `verify` to record and confirm the snapshot's file content. Use `pack` to produce a verified archive for local storage.
+5. Once native official PC samples are available, inventory a PC snapshot and compare both layouts before investigating migration.
 
-## 数据流
+## Toolkit boundaries
 
-```text
-Xbox Connected Storage
-        |
-        v
-原始 atom / blob manifest
-        |
-        v
-reconstructed Save Game Data + Save Game Header
-        |
-        +--> 1.0.2.1 解密 --> JSAV v3 --> 双解析器校验
-        |
-        v
-平台无关证据目录 --> inventory / verify / pack
-                                 |
-                                 v
-                    官方 PC 样本到位后的清单比较与格式分析
-```
+`gta6_prep` operates on local files using Python's standard library. Its inventory stores relative paths, file sizes, SHA-256 hashes and optional provenance metadata. Structural comparison matches paths first and compares hashes for shared paths.
 
-## 本仓库负责
+An evidence ZIP contains the generated `manifest.json` at its root plus the verified snapshot files at their relative paths. Packing occurs in a temporary location beside the output before the finished archive is published. On POSIX systems, the output filesystem must support hard links for no-overwrite publication.
 
-- 证据清单和 SHA-256 校验。
-- 安全打包策略。
-- 格式事实、工具版本和已知风险记录。
-- 官方 PC 样本采集与比对清单。
-- 未来转换器的测试基架。
+The default policy rejects symlinks and known secret or game-asset filenames. Treat it as a safeguard against accidental inclusion. Review exported data and metadata separately, and keep archives private.
 
-## 本仓库不负责
-
-- 不实现云端认证，不保存 token/session。
-- 不包含游戏 executable、RPF 或私人存档正文。
-- 不生成 VIctory / Whiplash 槽位。
-- 不在没有官方 PC 样本时声称 Xbox 存档可直接导入 Epic/Steam 版。
-- 不自动修改统计、金钱、任务或脚本区块。
-
-## 为什么清单比较不等于兼容
-
-相同文件名和哈希只能证明二进制一致；不同哈希也可能只是时间戳、压缩或账号绑定不同。真正的兼容性还需要验证外层容器、加密/HMAC、JSAV 版本、区块 schema 和游戏内读档行为。
-
-## 安全策略
-
-`gta6_prep.core.Policy` 默认：
-
-- 拒绝符号链接。
-- 跳过 `.git`、VIctory/Whiplash、tokens、credentials 目录。
-- 拒绝 session/token、`.env`、私钥、exe/dll/rpf 等文件。
-- 单文件默认上限 256 MiB。
-- ZIP 只包含 manifest 中已验证的文件。
-
-策略是防止误提交，不是加密或脱敏。私人证据仍应保存在受控目录。
+Xbox cloud access and save inspection are handled by [external tools](TOOLS.md). A future PC migration implementation depends on [native official samples and in-game validation](OFFICIAL_PC_CHECKLIST.md).

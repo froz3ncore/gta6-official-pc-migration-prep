@@ -2,12 +2,10 @@
   "sourcePlatform": "xbox",
   "store": "xbox-cloud",
   "gameTitle": "Grand Theft Auto VI",
-  "gameVersion": "1.0.2.1",
-  "exportedAtUtc": "2026-12-01T13:44:15Z",
+  "gameVersion": "replace-with-game-build",
+  "exportedAtUtc": "YYYY-MM-DDTHH:MM:SSZ",
   "tools": {
-    "xbox-save-harvest": "0.1.0",
-    "save-garage": "23e0d5159c810598eee459657c445e93b0c7563a",
-    "ViceHex": "d122c85844764ba5f3dc2895e74489691af6c92a"
+    "xbox-cloud-save-downloader": "replace-with-tool-version"
   },
-  "notes": "Replace with real provenance. Do not put account tokens or session data here."
+  "notes": "Template. Keep account identifiers, tokens, and local paths out of shared metadata."
 }
