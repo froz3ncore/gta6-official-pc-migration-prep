@@ -1,54 +1,29 @@
-# 官方 PC 样本采集与比对清单
+# Official PC Sample Checklist
 
-## 采集前
+Use native saves produced by the official PC game. For an initial matched comparison, use the same player account where practical and work with copies of each export.
 
-- [ ] 确认是 Rockstar 官方 Epic 或 Steam 版，不是 VIctory / Whiplash。
-- [ ] 记录商店、游戏版本、构建号、操作系统和账号地区。
-- [ ] 使用同一玩家账号，先新建一个官方 PC 原生存档。
-- [ ] 不覆盖任何已有存档，不手工修改 live 目录。
+## Capture
 
-## 最小样本集
+- [ ] Record the storefront, game build, operating system, export tool version, and UTC capture time.
+- [ ] Export a manual story save and an autosave, with the accompanying data and headers.
+- [ ] Capture the player profile and settings containers if they are available.
+- [ ] Keep the original directory layout and record any files omitted by the export.
+- [ ] Inventory and verify the PC snapshot and record the exact Xbox snapshot used for comparison.
 
-- [ ] 手动故事档。
-- [ ] 自动故事档。
-- [ ] Player / 档案容器。
-- [ ] 设置容器（若游戏生成）。
-- [ ] 对应云端或本地导出清单。
-- [ ] 容器外层目录结构和文件时间。
+## Compare
 
-## 元数据
+- [ ] Map PC files to their Xbox counterparts and identify the outer container layout.
+- [ ] Compare container versions, header fields, length and integrity metadata.
+- [ ] Identify account, device, platform, or build dependencies relevant to normal loading.
+- [ ] Compare payload versions, chunk identifiers, ordering, and schemas.
+- [ ] Record observations separately for story slots, profile, and settings.
 
-- [ ] 样本标签，例如 `official-pc-epic-<build>`。
-- [ ] 精确导出时间（UTC）。
-- [ ] 游戏版本和构建号。
-- [ ] 账号地区与商店，不记录凭据。
-- [ ] 采集工具及版本/提交。
-- [ ] 已知缺失文件或导出限制。
+## Validate a migration
 
-## 结构比较
+- [ ] Confirm that a native PC save can be inspected independently.
+- [ ] Identify which source fields can be preserved and which target fields the game generates.
+- [ ] Verify the generated copy against the expected PC format and source story state.
+- [ ] Load the copy into the official PC game and check story progress, inventory and balances against the actual source sample.
+- [ ] Continue playing, generate a fresh autosave, and reload it to confirm the round trip.
 
-- [ ] 外层容器格式和文件布局。
-- [ ] ASAV/JSAV magic、版本、kind、storage mode。
-- [ ] Header 大小、逻辑文件尾、HMAC 位置。
-- [ ] 加密算法、密钥派生、nonce/IV 和 tag 验证。
-- [ ] 标题、SCID、XUID/账号/设备绑定字段。
-- [ ] JSAV 区块数量、ID 集合、顺序和 schema。
-- [ ] Profile 与 Settings 是否共用容器规则。
-
-## 验证优先级
-
-1. 先证明官方 PC 原生样本可被独立解析器读取。
-2. 再比较官方 PC 与 Xbox 的区块 ID 和 schema。
-3. 只有在加密和绑定字段可处理时，才考虑模板重封装。
-4. 任何输出都必须在副本上做解密/解析往返验证。
-5. 最后在官方 PC 游戏内读档，验证剧情、金钱和自动档续玩。
-
-## 验收基线
-
-- [ ] 剧情 100%。
-- [ ] 探索 62.234871。
-- [ ] BuckMe 1,105,147。
-- [ ] 储蓄 2,000,000。
-- [ ] 现金 0。
-- [ ] 自动档可继续。
-- [ ] 不出现损坏、回档、统计丢失或账号绑定错误。
+Pin the test to the sample's slot, build, capture time, and SHA-256. Keep the samples and player-specific expected values in local test records.

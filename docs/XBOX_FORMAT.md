@@ -1,47 +1,25 @@
-# Xbox 1.0.2.1 已验证格式事实
+# Xbox Save Format Observations
 
-以下结论来自当前私人存档的非破坏性解析，作为后续官方 PC 比对的基线。仓库不包含对应存档正文。
+These observations are from a limited set of Xbox Series story saves on build `1.0.2.1`. Treat field layouts as build-specific until verified on additional samples.
 
-## 容器
+## Container
 
-- 故事槽内层文件为 ASAV v2。
-- `Save Game Data` 与 `Save Game Header` 必须成对保存和校验。
-- 故事槽 ASAV 明文头：
-  - `+0x20`：Unix 秒级存档时间。
-  - `+0x150`：自动档标记；当前自动档为 `0x10000`，手动档为 `0`。
-  - `+0x154`：累计毫秒。
-  - `+0x158`：float，无子类的 `TotalProgressMade`。
-  - `+0x15C`：槽号。
-  - `+0x168`：逻辑文件尾，包含 32 字节 HMAC。
-- 当前 1.0.2.1 解密流程：读取游戏 executable 中的表，解出密钥流，LZ4 解压故事 payload，并用 OpenRage 的 TAG_INNER / TAG_OUTER 状态验证 HMAC-SHA-256。
+- The inspected story slots used ASAV v2. Keep the associated `Save Game Data` and `Save Game Header` together.
+- The story payload inspected through external tools was JSAV v3. Two parsers produced matching results for the sample set.
 
-## JSAV
+| ASAV story header offset | Observed field |
+|---|---|
+| `0x20` | Unix timestamp in seconds. |
+| `0x150` | Autosave marker. The observed automatic slot used `0x10000` and the manual slot used `0`. |
+| `0x154` | Accumulated playtime in milliseconds. |
+| `0x158` | Floating-point `TotalProgressMade` without a subclass. |
+| `0x15C` | Slot number. |
+| `0x168` | Logical file end, including the integrity tag. |
 
-- 当前故事档为 JSAV v3。
-- `SARC0009` 与 `SARC0015` 均为 82 个区块。
-- 统计块 hash：`0x0635CBD9`。
-- `TotalProgressMade` joaat：`0xd3526971`。
-- `Story000` context：`0x5b5eeffe`。
-- `Story` 子类 joaat：`0xae6e9c22`。
-- 库存块：`0xD3F59A5E`。
-- 完成列表块：`0x5299E475`。
+The inspected JSAV payloads contained 82 chunks. Observed chunk IDs include player statistics (`0x0635CBD9`), inventory (`0xD3F59A5E`), and the completion list (`0x5299E475`).
 
-## 当前双解析器结果
+## Format comparison
 
-| 项目 | SARC0009 | SARC0015 |
-|---|---:|---:|
-| 存档时间 UTC+8 | 22:16:33 | 22:19:21 |
-| 剧情 | 100 | 100 |
-| 探索 / 无子类总进度 | 62.234871 | 62.234871 |
-| BuckMe | 1,105,147 | 1,105,147 |
-| 储蓄 | 2,000,000 | 2,000,000 |
-| 现金 | 0 | 12（22:29 更新后） |
+For each new Xbox or official PC build, record the container and payload versions, the outer layout, the chunk IDs and the fields used to compare story state. Validate manual and automatic slots independently. Similar filenames or chunk IDs are useful observations and still require format and in-game validation.
 
-两份 JSAV 不是逐字节相同：17 个区块不同、65 个相同；ScriptLaw 区块存在且一致。
-
-## 不能直接推断的事
-
-- 不能据此推断官方 Epic/Steam 版使用相同外层容器。
-- 不能据此推断官方 PC 接受 Xbox 的加密参数或账号绑定。
-- 不能把 VIctory 的 `SARC~hash/vN` 布局套到官方 PC。
-- 不能通过修改统计块来制造“通关”状态；已有参考实现指出统计修改可能被游戏丢弃。
+[External tools](TOOLS.md) · [Official PC sample checklist](OFFICIAL_PC_CHECKLIST.md)
