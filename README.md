@@ -1,8 +1,8 @@
-# GTA VI Save Migration Prep
+# GTA VI Xbox-to-PC Save Migration
 
 [简体中文](README.zh-CN.md)
 
-Inventory, verify, and archive your GTA VI save exports while preparing for a possible migration from Xbox to the official PC release. The toolkit works on exported files and runs locally with Python 3.11 or later.
+This project aims to migrate GTA VI story saves from Xbox to the official PC release. The current toolkit inventories, verifies, archives, and compares local save exports with Python 3.11 or later. PC save conversion depends on validating native PC samples.
 
 ## What works today
 
